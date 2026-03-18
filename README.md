@@ -1,72 +1,45 @@
 # Audio Intelligence API
 
-Backend service for audio transcription and meeting intelligence.
+Reusable backend for audio transcription and basic meeting insights.
 
-The goal of this repository is to provide a reusable API that can be consumed by multiple apps, including the meeting app we already have. It should own the audio pipeline instead of forcing each product to integrate directly with third-party AI providers.
+This service is meant to be consumed by other apps, including `meeting-intelligence-app`. It owns the audio pipeline so product apps do not need to talk directly to Whisper, OpenAI, AssemblyAI, or any other provider.
 
-## Scope
+## What It Does
 
-This service is responsible for:
+- receives audio uploads
+- transcribes audio
+- returns a normalized transcript format
+- generates basic summary, key points, risks, and actions
+- exposes a stable API for other apps
 
-- receiving audio uploads
-- transcribing audio
-- optionally separating speakers
-- generating normalized transcript output
-- extracting summary, decisions, risks, and action items
-- exposing a stable API contract for other apps
+## Current Stack
 
-This service is not responsible for:
+- Node.js + Express
+- local `whisper-cli`
+- `ffmpeg` for browser audio conversion when needed
+- fallback local insights provider
+- in-memory job store for development
 
-- product UI
-- meeting history UI
-- auth for end users inside the consuming app
-- app-specific presentation logic
+## Endpoints
 
-## Design Principles
-
-- Provider-agnostic: apps call this API, not AssemblyAI/OpenAI directly
-- Degradable: if premium features are unavailable, the API should still return useful output
-- Reusable: the JSON contract should work for meetings, interviews, voice notes, and support calls
-- Observable: every request should have a job id and clear processing status
-- Safe by default: secrets live only in backend env files and never in client code
-- Start local-first: the first useful path should work without third-party services
-
-## Proposed API
-
-### Health
-
-`GET /health`
-
+### `GET /health`
 Returns service status.
 
-### Create transcription job
+### `GET /transcriptions`
+Returns all jobs currently stored in memory.
 
-`POST /transcriptions`
+### `GET /transcriptions/:id`
+Returns one transcription job.
 
-Multipart form-data:
+### `POST /transcriptions`
+Uploads audio and processes it.
 
-- `audio`: audio file
-- `title`: optional title
-- `language`: optional
-- `features`: optional JSON or flags for diarization, summary, actions
+Form fields:
+- `audio` required
+- `title` optional
+- `language` optional
 
-Response:
-
-```json
-{
-  "ok": true,
-  "data": {
-    "id": "job_123",
-    "status": "queued"
-  }
-}
-```
-
-### Get transcription job
-
-`GET /transcriptions/:id`
-
-Response:
+## Response Shape
 
 ```json
 {
@@ -75,132 +48,41 @@ Response:
     "id": "job_123",
     "status": "completed",
     "title": "Weekly sync",
-    "transcript": [
-      {
-        "id": "t1",
-        "speaker": "Speaker 1",
-        "timestamp": "00:03",
-        "text": "Hello everyone"
-      }
-    ],
-    "speakerStats": [
-      {
-        "speaker": "Speaker 1",
-        "speakingTime": "00:35",
-        "contributions": 2
-      }
-    ],
+    "transcript": [],
+    "speakerStats": [],
+    "speakerAnalysis": null,
     "summary": {
-      "overview": "Short overview",
+      "overview": "...",
       "keyPoints": [],
       "decisions": [],
       "risks": []
     },
-    "actions": [
-      {
-        "id": "a1",
-        "text": "Follow up with design",
-        "owner": "Speaker 2",
-        "dueDate": "Not specified",
-        "status": "pending"
-      }
-    ],
+    "actions": [],
     "metadata": {
-      "transcriptionProvider": "mock",
+      "transcriptionProvider": "whisper-local",
       "insightsMode": "fallback"
     }
   }
 }
 ```
 
-## Suggested Internal Architecture
+## Setup
 
-### HTTP layer
+Configuration lives in `.env.example`.
+Copy it to `.env`, fill in the local paths you need, and then install dependencies.
 
-- Express or FastAPI
-- file upload handling
-- validation
-- response normalization
-
-### Orchestration layer
-
-- create job
-- store metadata
-- decide which provider/pipeline to use
-- update job status
-
-### Providers
-
-- transcription provider interface
-- insights provider interface
-
-Examples:
-
-- `MockTranscriptionProvider`
-- `WhisperLocalTranscriptionProvider`
-- `AssemblyAiTranscriptionProvider`
-- `FallbackInsightsProvider`
-- `OpenAiInsightsProvider`
-
-### Storage
-
-Start simple:
-
-- in-memory or file-based jobs for local development
-
-Later:
-
-- PostgreSQL for jobs and metadata
-- object storage for uploaded audio
-
-## MVP Implementation Order
-
-1. Health endpoint
-2. Upload endpoint
-3. Job model and in-memory store
-4. Mock transcription provider
-5. Fallback insights generator
-6. Polling endpoint for job status
-7. Normalize transcript/speaker/action response
-8. Whisper local provider
-9. Optional third-party provider switching via env
-
-## Environment Variables
-
-Expected examples:
-
-```env
-PORT=4100
-HOST=127.0.0.1
-DEFAULT_TRANSCRIPTION_PROVIDER=mock
-DEFAULT_INSIGHTS_PROVIDER=fallback
-WHISPER_MODEL=base
-ASSEMBLYAI_API_KEY=
-OPENAI_API_KEY=
+```bash
+cp .env.example .env
+npm install
+npm run dev
 ```
 
-## Security Notes
+## Current Limitations
 
-- never commit real `.env` files
-- rotate any key that has ever been pasted into chat or shared
-- keep provider keys only in this backend
-- never expose provider secrets to frontend apps
-
-## Next Step
-
-Current scaffold included in this repo:
-
-- Node.js + Express service base
-- `GET /health`
-- `GET /transcriptions`
-- `GET /transcriptions/:id`
-- `POST /transcriptions`
-- in-memory job store
-- provider abstraction for transcription
-- provider abstraction for insights
-- local fallback insights provider
-- mock transcription provider
-- placeholder whisper-local provider
+- speaker diarization is not implemented yet
+- speaker timeline is estimated from Whisper segments, not real speaker turns
+- fallback key points are still heuristic, not semantic
+- jobs are stored only in memory
 
 ## Project Structure
 
@@ -210,112 +92,14 @@ audio-intelligence-api/
 │   ├── app.js
 │   ├── server.js
 │   ├── config/
-│   │   └── env.js
 │   ├── controllers/
-│   │   └── transcriptionController.js
 │   ├── middlewares/
-│   │   └── errorMiddleware.js
 │   ├── providers/
-│   │   ├── insights/
-│   │   │   ├── fallbackInsightsProvider.js
-│   │   │   └── index.js
-│   │   └── transcription/
-│   │       ├── mockTranscriptionProvider.js
-│   │       ├── whisperLocalTranscriptionProvider.js
-│   │       ├── assemblyAiTranscriptionProvider.js
-│   │       └── index.js
 │   ├── routes/
-│   │   └── transcriptionRoutes.js
 │   ├── services/
-│   │   └── transcriptionService.js
 │   └── store/
-│       └── jobStore.js
 ├── .env.example
 ├── .gitignore
 ├── package.json
 └── README.md
 ```
-
-## Best Practices Used
-
-- `app.js` and `server.js` are separated so the app can be tested without binding a port
-- controllers are thin and delegate orchestration to services
-- providers are isolated behind selector files so you can swap vendors later
-- the job store is isolated from HTTP code to make persistence migration easier
-- env configuration is centralized in one module
-- secrets are excluded from git and documented through `.env.example`
-- fallback insights are implemented as a provider, not hardcoded into routes
-- provider files include explanatory comments so the intent stays readable
-
-## Local Development
-
-1. Copy env:
-
-```bash
-cp .env.example .env
-```
-
-2. Install dependencies:
-
-```bash
-npm install
-```
-
-3. Start the API:
-
-```bash
-npm run dev
-```
-
-Expected local URL:
-
-```text
-http://127.0.0.1:4100
-```
-
-## Immediate Next Build Step
-
-Current default mode:
-
-- `DEFAULT_TRANSCRIPTION_PROVIDER=mock`
-
-That means the API already has a safe local development mode with no third-party dependency.
-
-## Recommended Next Build Step
-
-The repo now includes a first real local transcription provider in:
-
-- `src/providers/transcription/whisperLocalTranscriptionProvider.js`
-
-### How whisper-local works
-
-The current implementation expects a local `whisper.cpp` style CLI binary.
-
-Environment variables used:
-
-```env
-DEFAULT_TRANSCRIPTION_PROVIDER=whisper-local
-WHISPER_BINARY=whisper-cli
-WHISPER_MODEL_PATH=/absolute/path/to/your/model.bin
-WHISPER_MODEL=base
-```
-
-What it does:
-
-1. saves the uploaded audio to a temp file
-2. runs the local whisper binary
-3. reads the generated JSON
-4. normalizes the transcript into this API format
-5. deletes temp files
-
-Current limitation:
-
-- real transcription works
-- speaker diarization does not yet exist in local mode
-- all transcript text is currently assigned to `Speaker 1`
-
-After that, the API will be able to return:
-
-- real local transcript
-- speaker metadata when available
-- fallback summary/actions even if premium insight providers are unavailable
