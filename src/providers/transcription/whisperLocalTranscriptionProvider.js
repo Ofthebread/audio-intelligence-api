@@ -8,6 +8,31 @@ import { env } from '../../config/env.js';
 
 const execFileAsync = promisify(execFile);
 const DIRECTLY_SUPPORTED_EXTENSIONS = new Set(['.flac', '.mp3', '.ogg', '.wav']);
+const DEFAULT_MIXED_LANGUAGE_TERMS = [
+    'deadline',
+    'project',
+    'product',
+    'customer',
+    'sync',
+    'roadmap',
+    'backlog',
+    'release',
+    'sprint',
+    'review',
+    'follow-up',
+    'team',
+    'owner',
+    'risk',
+    'blocker',
+    'delivery',
+    'launch',
+    'marketing',
+    'design',
+    'engineering',
+    'frontend',
+    'backend',
+    'API',
+];
 
 function toTimestamp(milliseconds = 0) {
     const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
@@ -86,6 +111,30 @@ function needsConversion(extension) {
     return !DIRECTLY_SUPPORTED_EXTENSIONS.has(extension);
 }
 
+function buildWhisperPrompt({ title, language }) {
+    const normalizedTitle = title?.trim();
+    const promptParts = [];
+
+    if (language === 'es') {
+        promptParts.push(
+            'Esta reunion es principalmente en espanol, pero puede incluir terminos de producto, negocio y tecnologia en ingles.',
+        );
+        promptParts.push(
+            'Mantén los nombres propios, proyectos, equipos y palabras en ingles tal como se pronuncian.',
+        );
+    }
+
+    if (normalizedTitle) {
+        promptParts.push(`Titulo de la reunion: ${normalizedTitle}.`);
+    }
+
+    promptParts.push(
+        `Terminos frecuentes: ${DEFAULT_MIXED_LANGUAGE_TERMS.join(', ')}.`,
+    );
+
+    return promptParts.join(' ');
+}
+
 async function convertAudioToWav({ inputPath, outputPath }) {
     // Browser recordings often arrive as webm. whisper-cli cannot read that
     // directly, so we convert it to mono 16 kHz WAV first.
@@ -143,7 +192,7 @@ async function prepareAudioInput({ file, workingDir }) {
     return wavPath;
 }
 
-async function runWhisperCli({ audioPath, outputPrefix, language }) {
+async function runWhisperCli({ audioPath, outputPrefix, language, title }) {
     // We use whisper.cpp style flags because it is one of the simplest local
     // setups for a personal project. The binary path and model path stay
     // configurable through env vars.
@@ -155,6 +204,11 @@ async function runWhisperCli({ audioPath, outputPrefix, language }) {
         throw error;
     }
 
+    const prompt = buildWhisperPrompt({
+        title,
+        language,
+    });
+
     const args = [
         '-m',
         env.whisperModelPath,
@@ -163,6 +217,12 @@ async function runWhisperCli({ audioPath, outputPrefix, language }) {
         '-oj',
         '-of',
         outputPrefix,
+        '-sow',
+        '-mc',
+        '256',
+        '--prompt',
+        prompt,
+        '--carry-initial-prompt',
     ];
 
     if (language === 'auto') {
@@ -216,7 +276,7 @@ async function findWhisperJsonOutput({ workingDir, outputPrefix }) {
 }
 
 export const whisperLocalTranscriptionProvider = {
-    async transcribe({ file, language }) {
+    async transcribe({ file, language, title }) {
         const workingDir = await mkdtemp(join(tmpdir(), 'audio-intelligence-'));
         const outputPrefix = join(workingDir, 'transcript');
 
@@ -230,6 +290,7 @@ export const whisperLocalTranscriptionProvider = {
                 audioPath,
                 outputPrefix,
                 language,
+                title,
             });
 
             const jsonPath = await findWhisperJsonOutput({

@@ -77,6 +77,8 @@ npm install
 npm run dev
 ```
 
+The service defaults to Spanish (`DEFAULT_LANGUAGE=es`), which is the best fit for your current meetings.
+
 ## Current Limitations
 
 - speaker diarization is not implemented yet

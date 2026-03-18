@@ -1,4 +1,5 @@
 import { transcriptionService } from '../services/transcriptionService.js';
+import { env } from '../config/env.js';
 
 export const transcriptionController = {
     listJobs(req, res) {
@@ -29,7 +30,7 @@ export const transcriptionController = {
 
     async createJob(req, res, next) {
         try {
-            const { title = 'Untitled audio', language = '' } = req.body;
+            const { title = 'Untitled audio', language = env.defaultLanguage } = req.body;
 
             if (!req.file) {
                 return res.status(400).json({
